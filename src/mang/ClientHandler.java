@@ -3,6 +3,7 @@ package mang;
 import giaothuc.CommandException;
 import giaothuc.ErrorCode;
 import giaothuc.ProtocolParser;
+import giaothuc.Request;
 import giaothuc.Response;
 import nghiepvu.CommandDispatcher;
 import nghiepvu.KetQua;
@@ -72,7 +73,30 @@ public class ClientHandler implements Runnable {
                     break; // Đóng phiên quá dài thay vì tiếp tục tích lũy hoặc chờ phần còn lại.
                 }
                 if (line == null) break;
-                sendResponse(processCommandLine(line));
+
+                Request request;
+                try {
+                    request = parser.parse(line);
+                } catch (CommandException e) {
+                    sendResponse(Response.err(e.getErrorCode(), e.getMessage()));
+                    continue;
+                } catch (RuntimeException e) {
+                    e.printStackTrace(System.err);
+                    sendResponse(Response.err(ErrorCode.ERR_INTERNAL, ErrorCode.ERR_INTERNAL.getDefaultMessage()));
+                    continue;
+                }
+
+                if (isSessionExitCommand(request.command())) {
+                    if (!request.args().isBlank()) {
+                        sendResponse(Response.err(ErrorCode.ERR_INVALID_ARGUMENT,
+                                "Lệnh " + request.command() + " không nhận tham số"));
+                        continue;
+                    }
+                    sendResponse(Response.ok("BYE"));
+                    break;
+                }
+
+                sendResponse(processRequest(request));
             }
         } catch (SocketTimeoutException e) {
             System.err.println("Đóng kết nối nhàn rỗi: " + clientSocket.getRemoteSocketAddress());
@@ -111,9 +135,13 @@ public class ClientHandler implements Runnable {
         return line.isEmpty() ? null : line.toString();
     }
 
-    private Response processCommandLine(String rawLine) {
+    private static boolean isSessionExitCommand(String command) {
+        return "QUIT".equals(command) || "EXIT".equals(command);
+    }
+
+    private Response processRequest(Request request) {
         try {
-            return switch (dispatcher.dispatch(parser.parse(rawLine))) {
+            return switch (dispatcher.dispatch(request)) {
                 case KetQua.ThanhCong result -> Response.ok(result.duLieu());
                 case KetQua.ThatBai result -> Response.err(result.maLoi(), result.thongDiep());
             };
