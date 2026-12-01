@@ -1,48 +1,69 @@
 package nghiepvu;
 
+import giaothuc.CommandException;
+import giaothuc.ErrorCode;
 import giaothuc.Request;
+
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.List;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
-/**
- * Quản lý lịch sử câu lệnh theo từng phiên kết nối của máy khách (F14 - Tính năng mở rộng).
- */
-public class SessionHistoryManager {
+/** F14 lưu lịch sử của một kết nối và xử lý lệnh HISTORY cho kết nối đó. */
+public class SessionHistoryManager implements Function<String, String> {
+    public static final String COMMAND_NAME = "HISTORY";
+    private static final DateTimeFormatter TIMESTAMP_FORMAT = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss");
 
-    private final Deque<Request> history;
+    private final Deque<Request> history = new ArrayDeque<>();
     private final int maxEntries;
 
     public SessionHistoryManager(int maxEntries) {
+        if (maxEntries <= 0) {
+            throw new IllegalArgumentException("Số mục lịch sử phải lớn hơn 0");
+        }
         this.maxEntries = maxEntries;
-        this.history = new ArrayDeque<>();
     }
 
-    /**
-     * Ghi nhận một lệnh vừa thực thi vào lịch sử phiên.
-     *
-     * @param request bản tin yêu cầu
-     */
+    /** Ghi một lệnh đã thực thi thành công, bỏ mục cũ nhất nếu hàng đợi đầy. */
     public void recordCommand(Request request) {
-        throw new UnsupportedOperationException("Not implemented yet");
+        if (request == null) {
+            throw new IllegalArgumentException("Request không được null");
+        }
+        if (COMMAND_NAME.equals(request.command())) {
+            return;
+        }
+        if (history.size() == maxEntries) {
+            history.removeFirst();
+        }
+        history.addLast(request);
     }
 
-    /**
-     * Lấy danh sách các lệnh thực thi gần nhất.
-     *
-     * @return danh sách các {@link Request}
-     */
+    /** Trả về bản sao chỉ đọc, theo thứ tự từ cũ đến mới. */
     public List<Request> getRecentCommands() {
-        throw new UnsupportedOperationException("Not implemented yet");
+        return List.copyOf(history);
     }
 
-    /**
-     * Định dạng lịch sử phiên thành chuỗi hiển thị qua Streams API.
-     *
-     * @return chuỗi định dạng lịch sử lệnh
-     */
     public String formatHistory() {
-        throw new UnsupportedOperationException("Not implemented yet");
+        return history.stream()
+                .map(SessionHistoryManager::formatEntry)
+                .collect(Collectors.joining("\n", "[", "]"));
+    }
+
+    @Override
+    public String apply(String args) {
+        if (args != null && !args.isBlank()) {
+            throw new CommandException(ErrorCode.ERR_INVALID_ARGUMENT, "HISTORY không nhận tham số");
+        }
+        return formatHistory();
+    }
+
+    private static String formatEntry(Request request) {
+        String entry = request.timestamp().format(TIMESTAMP_FORMAT) + " " + request.command();
+        if (!request.arguments().isEmpty()) {
+            entry += " " + request.arguments();
+        }
+        return entry;
     }
 }
-

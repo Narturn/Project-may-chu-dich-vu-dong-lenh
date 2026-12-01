@@ -3,8 +3,10 @@ package mang;
 import giaothuc.CommandException;
 import giaothuc.ErrorCode;
 import giaothuc.ProtocolParser;
+import giaothuc.Request;
 import giaothuc.Response;
 import nghiepvu.CommandDispatcher;
+import nghiepvu.CommandRegistry;
 import nghiepvu.KetQua;
 import nghiepvu.MetricsCollector;
 import nghiepvu.RateLimiter;
@@ -24,6 +26,8 @@ import java.nio.charset.StandardCharsets;
  * Các phụ thuộc thống kê, lịch sử và giới hạn tốc độ được tích hợp tại F08/F14/F15.
  */
 public class ClientHandler implements Runnable {
+    private static final int DEFAULT_HISTORY_LIMIT = 20;
+
     private final Socket clientSocket;
     private BufferedReader reader;
     private PrintWriter writer;
@@ -31,6 +35,7 @@ public class ClientHandler implements Runnable {
     private final CommandDispatcher dispatcher;
     private final MetricsCollector metrics;
     private final SessionHistoryManager sessionHistory;
+    private final CommandRegistry sessionCommands = new CommandRegistry();
     private final RateLimiter rateLimiter;
     private boolean skipLf;
 
@@ -47,7 +52,8 @@ public class ClientHandler implements Runnable {
         this.parser = new ProtocolParser();
         this.dispatcher = dispatcher;
         this.metrics = metrics;
-        this.sessionHistory = sessionHistory;
+        this.sessionHistory = sessionHistory == null ? new SessionHistoryManager(DEFAULT_HISTORY_LIMIT) : sessionHistory;
+        sessionCommands.register(SessionHistoryManager.COMMAND_NAME, this.sessionHistory);
         this.rateLimiter = rateLimiter;
     }
 
@@ -113,8 +119,12 @@ public class ClientHandler implements Runnable {
 
     private Response processCommandLine(String rawLine) {
         try {
-            return switch (dispatcher.dispatch(parser.parse(rawLine))) {
-                case KetQua.ThanhCong result -> Response.ok(result.duLieu());
+            Request request = parser.parse(rawLine);
+            return switch (dispatcher.dispatch(request, sessionCommands)) {
+                case KetQua.ThanhCong result -> {
+                    sessionHistory.recordCommand(request);
+                    yield Response.ok(result.duLieu());
+                }
                 case KetQua.ThatBai result -> Response.err(result.maLoi(), result.thongDiep());
             };
         } catch (CommandException e) {
