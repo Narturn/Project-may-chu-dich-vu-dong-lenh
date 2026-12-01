@@ -200,3 +200,9 @@ OK [2026-12-02 10:30:00 ECHO Xin chào]
 ```
 
 `HISTORY` không nhận tham số. Lượt xem thành công được đếm trong `STATS`. Danh sách lịch sử bỏ qua `HISTORY` và các lệnh lỗi.
+
+### 4.9. Giới hạn tần suất F15
+
+Mỗi kết nối TCP được nhận tối đa 30 yêu cầu trong bất kỳ khoảng 10 giây nào. Server kiểm tra từng dòng trước khi phân tích cú pháp. Mỗi lượt được cho qua hết hạn sau 10 giây kể từ lúc server nhận lượt đó.
+
+Khi hết lượt, server trả `ERR ERR_RATE_LIMIT_EXCEEDED Vượt quá giới hạn tần suất yêu cầu` và giữ kết nối để client thử lại. Chỉ những lượt được cho qua mới chiếm chỗ trong cửa sổ. Từng kết nối có cửa sổ riêng và dữ liệu được dọn khi phiên kết thúc.

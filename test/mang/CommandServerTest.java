@@ -6,6 +6,7 @@ import giaothuc.ProtocolParser;
 import nghiepvu.CommandDispatcher;
 import nghiepvu.CommandRegistry;
 import nghiepvu.MetricsCollector;
+import nghiepvu.RateLimiter;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -51,6 +52,48 @@ class CommandServerTest {
             assertEquals("OK", client.request("ECHO"));
             assertEquals("OK một\\nhai", client.request("MULTILINE"));
             assertEquals("OK vẫn đồng bộ", client.request("ECHO vẫn đồng bộ"));
+        }
+    }
+
+    @Test
+    void defaultRateLimitAppliesBeforeParsingAndOnlyToTheCurrentConnection() throws Exception {
+        try (RunningServer server = start(2, 5000); Peer first = server.connect(); Peer second = server.connect()) {
+            // Một dòng sai cú pháp cũng chiếm một lượt trong cửa sổ.
+            assertTrue(first.request("").startsWith("ERR ERR_SYNTAX "));
+            for (int i = 0; i < 29; i++) {
+                assertEquals("OK lượt-" + i, first.request("ECHO lượt-" + i));
+            }
+
+            assertTrue(first.request("").startsWith("ERR ERR_RATE_LIMIT_EXCEEDED "));
+            assertTrue(first.request("ECHO bị từ chối").startsWith("ERR ERR_RATE_LIMIT_EXCEEDED "));
+            assertEquals("OK phiên hai", second.request("ECHO phiên hai"));
+            assertEquals(30, metrics.getSnapshot().commandCounts().get("ECHO"));
+        }
+    }
+
+    @Test
+    void workerClearsRateLimitStateAfterClientDisconnects() throws Exception {
+        List<String> clientKeys = new ArrayList<>();
+        RateLimiter limiter = new RateLimiter(1, 60_000) {
+            @Override
+            public boolean tryAcquire(String clientKey) {
+                clientKeys.add(clientKey);
+                return super.tryAcquire(clientKey);
+            }
+        };
+
+        try (ExecutorService worker = Executors.newSingleThreadExecutor();
+             ServerSocket listener = new ServerSocket(0);
+             Peer client = new Peer(listener.getLocalPort());
+             Socket connection = listener.accept()) {
+            connection.setSoTimeout(3000);
+            Future<?> session = worker.submit(new ClientHandler(connection, dispatcher, metrics, null, limiter));
+            assertEquals("OK còn một lượt", client.request("ECHO còn một lượt"));
+            client.socket.shutdownOutput();
+            session.get(3, TimeUnit.SECONDS);
+
+            assertEquals(1, clientKeys.size());
+            assertTrue(limiter.tryAcquire(clientKeys.get(0)), "Kết thúc phiên phải giải phóng cửa sổ của client");
         }
     }
 
