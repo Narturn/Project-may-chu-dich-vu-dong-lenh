@@ -4,3 +4,7 @@
 # Compiled Java bytecode
 bin/
 *.class
+
+# Runtime statistics (F12)
+/data/metrics.csv
+/data/.metrics-*.tmp
