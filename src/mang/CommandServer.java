@@ -20,6 +20,7 @@ import java.net.InetSocketAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -29,7 +30,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * Máy chủ TCP đa luồng F05: bể luồng cố định, timeout đọc và đóng các phiên khi dừng.
- * Thống kê kết nối và lưu CSV được tích hợp ở F08/F12 qua các phụ thuộc đã khai báo.
+ * Tích hợp bộ đếm F08 và nạp/lưu CSV F12 qua MetricsSnapshot.
  */
 public class CommandServer {
     public static final int DEFAULT_PORT = 8080;
@@ -49,6 +50,7 @@ public class CommandServer {
     private final long maxConnections;
     private boolean started;
     private boolean stopped;
+    private boolean statisticsLoaded;
     private Thread shutdownHook;
 
     public CommandServer(int port, CommandDispatcher dispatcher, MetricsCollector metrics, MetricsRepository repository) {
@@ -87,6 +89,10 @@ public class CommandServer {
                 if (stopped) return;
                 listener.bind(new InetSocketAddress(port));
                 serverSocket = listener;
+                if (repository != null) {
+                    repository.load().ifPresent(metrics::restoreFromSnapshot);
+                    statisticsLoaded = true;
+                }
                 isRunning = true;
                 registerShutdownHook();
             }
@@ -150,7 +156,7 @@ public class CommandServer {
 
     /**
      * Ngừng nhận kết nối, đóng cả socket đang chạy/chờ và đợi worker kết thúc.
-     * F12 sẽ lưu snapshot sau bước đợi worker này; F05 chưa gọi repository chưa triển khai.
+     * F12 chỉ lưu snapshot khi đã nạp dữ liệu thành công và mọi worker đã kết thúc.
      */
     public synchronized void stop() {
         if (stopped) return;
@@ -161,12 +167,15 @@ public class CommandServer {
         // Interrupt đơn thuần không đánh thức Socket.read(); phải đóng socket.
         for (Socket client : clientSockets) closeResource(client);
         try {
-            if (!threadPool.awaitTermination(3, TimeUnit.SECONDS)) {
+            boolean terminated = threadPool.awaitTermination(3, TimeUnit.SECONDS);
+            if (!terminated) {
                 threadPool.shutdownNow();
-                if (!threadPool.awaitTermination(3, TimeUnit.SECONDS)) {
-                    System.err.println("Worker chưa kết thúc sau thời hạn dừng máy chủ");
+                terminated = threadPool.awaitTermination(3, TimeUnit.SECONDS);
+                if (!terminated) {
+                    System.err.println("Worker chưa kết thúc; không lưu CSV để tránh số liệu chưa ổn định");
                 }
             }
+            if (terminated && statisticsLoaded) repository.save(metrics.getSnapshot());
         } catch (InterruptedException e) {
             threadPool.shutdownNow();
             Thread.currentThread().interrupt();
@@ -209,6 +218,7 @@ public class CommandServer {
         registry.register("DATE", timeHandler::handleDate);
         registry.register("STATS", new StatsHandler(metrics));
         CommandDispatcher dispatcher = new CommandDispatcher(registry, metrics);
-        new CommandServer(port, dispatcher, metrics, null).start();
+        MetricsRepository repository = new MetricsRepository(Path.of("data", "metrics.csv"));
+        new CommandServer(port, dispatcher, metrics, repository).start();
     }
 }

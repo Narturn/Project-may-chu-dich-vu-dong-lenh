@@ -148,7 +148,7 @@ Dự án sử dụng file standalone `junit-platform-console-standalone-1.14.4.j
 - Dòng quá 4096 ký tự bị từ chối ngay khi đọc, trả `ERR ERR_SYNTAX` và đóng phiên. Lỗi cú pháp/lệnh thông thường vẫn giữ kết nối cho lệnh tiếp theo.
 - `stop()` và shutdown hook đóng cổng, đóng socket đang chạy/chờ rồi đợi worker kết thúc trong thời hạn hữu hạn. Một instance server chỉ khởi động một lần.
 - F05 dùng Registry/Dispatcher thật của F04. Điểm chạy `main` hiện khởi tạo registry rỗng; các handler TIME/DATE, ECHO/UPPER và STATS sẽ được đăng ký khi hoàn thiện F06/F07/F09. Những Lambda trong test chỉ là dữ liệu kiểm thử hạ tầng mạng.
-- Bộ đếm F08 và lưu CSV F12 chưa triển khai nên F05 chưa gọi các hàm thống kê hoặc repository. Lịch sử, rate limiter và lệnh QUIT/EXIT thuộc F14/F15/F16, chưa được kích hoạt.
+- Bộ đếm F08 đã tích hợp vào vòng đời kết nối; F12 nạp/lưu thống kê qua repository khi khởi động/dừng server. Lịch sử, rate limiter và lệnh QUIT/EXIT thuộc F14/F15/F16, chưa được kích hoạt.
 - Kiểm thử mạng nằm trong `test/mang/CommandServerTest.java`, gồm nhiều client đồng thời, lỗi lệnh, timeout, quá tải, mất kết nối, cổng bị chiếm và shutdown hook trong JVM riêng.
 
 ### 4.6. Máy khách tương tác F11
@@ -166,3 +166,22 @@ java -cp bin mang.ConsoleClient 127.0.0.1 8080
 - Mỗi yêu cầu chỉ có một dòng, tối đa 4096 ký tự. Lỗi nhập quá dài được báo tại client và vẫn cho nhập tiếp; lỗi lệnh do server trả về cũng không làm kết thúc phiên.
 - `ConsoleClient` hỗ trợ `try-with-resources` khi dùng từ mã Java. Socket được đóng khi kết thúc vòng nhập; các luồng console của bên gọi được giữ mở.
 - Kiểm thử F11 nằm tại `test/mang/ConsoleClientTest.java`, gồm giao tiếp với server thật, EOF, thoát cục bộ, mất kết nối, timeout và chạy client trong JVM riêng.
+
+### 4.7. Lưu và khôi phục thống kê F12
+
+- Server mặc định dùng `data/metrics.csv` tính từ thư mục đang chạy. Lần đầu chưa có tệp thì bắt đầu với bộ đếm rỗng; khi dừng bình thường sẽ tạo thư mục và tệp dữ liệu.
+- CSV dùng UTF-8, gồm bốn cột như ví dụ sau. Tên lệnh được chuẩn hóa chữ hoa; dấu phẩy và nháy kép trong tên được escape theo CSV.
+
+```csv
+MetricType,Key,Value,LastUpdated
+CONNECTION,TOTAL,4,2026-11-21T10:00
+COMMAND,ECHO,2,2026-11-21T10:00
+COMMAND,TIME,1,2026-11-21T10:00
+```
+
+- Khởi động lại sẽ nạp tổng kết nối và lượt gọi từng lệnh. `activeConnections` luôn bắt đầu từ 0 vì kết nối của lần chạy trước đã mất. Thời điểm snapshot lấy từ `LastUpdated` mới nhất trong tệp.
+- Tệp rỗng, sai tiêu đề, sai số cột, bộ đếm âm/tràn số, thời gian sai hoặc lệnh trùng đều gây lỗi có thông tin dòng. Server không khởi động khi nạp thất bại và không ghi đè tệp hỏng bằng dữ liệu rỗng.
+- Khi dừng, server đóng các kết nối và đợi worker kết thúc trước khi tạo snapshot. Nếu worker chưa dừng hoặc luồng dừng bị ngắt, không lưu snapshot chưa ổn định.
+- Dữ liệu được ghi vào tệp tạm cùng thư mục; đóng writer rồi mới thay thế tệp cũ, ưu tiên thao tác atomic nếu hệ thống tệp hỗ trợ. Lỗi đọc/ghi được báo kèm nguyên nhân gốc.
+- F12 hiện lưu khi dừng bình thường, gồm shutdown hook. Tắt cưỡng bức không chạy hook có thể mất số liệu của phiên hiện tại; chưa có lưu định kỳ. Tệp thống kê và tệp tạm mặc định không đưa vào Git.
+- Kiểm thử nằm ở `test/luutru/MetricsRepositoryTest.java` và `test/mang/MetricsPersistenceTest.java`, gồm khôi phục qua các lần chạy và main/shutdown hook thật trong JVM riêng.
