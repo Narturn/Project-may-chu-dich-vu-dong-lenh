@@ -54,6 +54,58 @@ class CommandServerTest {
         }
     }
 
+    @Test
+    void historyIsPrivateToTheConnection() throws Exception {
+        try (RunningServer server = start(2, 5000); Peer first = server.connect(); Peer second = server.connect()) {
+            assertEquals("OK []", first.request("HISTORY"));
+            assertEquals("OK phiên một", first.request("ECHO phiên một"));
+            assertEquals("OK []", second.request("HISTORY"));
+            assertEquals("OK phiên hai", second.request("ECHO phiên hai"));
+
+            assertTrue(first.request("  history  ").matches(
+                    "OK \\[\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} ECHO phiên một\\]"));
+            assertTrue(second.request("HISTORY").matches(
+                    "OK \\[\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} ECHO phiên hai\\]"));
+
+            assertEquals("OK BYE", first.request("QUIT"));
+            assertNull(first.read());
+            try (Peer reconnected = server.connect()) {
+                assertEquals("OK []", reconnected.request("HISTORY"));
+            }
+            assertEquals(5, metrics.getSnapshot().commandCounts().get("HISTORY"));
+        }
+    }
+
+    @Test
+    void historyExcludesFailedCommandsAndItsOwnRequests() throws Exception {
+        try (RunningServer server = start(1, 5000); Peer client = server.connect()) {
+            assertTrue(client.request("HISTORY thêm").startsWith("ERR ERR_INVALID_ARGUMENT "));
+            assertTrue(client.request("UNKNOWN").startsWith("ERR ERR_UNKNOWN_COMMAND "));
+            assertTrue(client.request("BAD").startsWith("ERR ERR_INVALID_ARGUMENT "));
+            assertEquals("OK []", client.request("HISTORY"));
+
+            assertEquals("OK giữ lại", client.request("ECHO giữ lại"));
+            String history = client.request("HISTORY");
+            assertTrue(history.matches("OK \\[\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} ECHO giữ lại\\]"));
+            assertEquals(history, client.request("HISTORY"));
+        }
+    }
+
+    @Test
+    void historyKeepsOnlyTheLatestTwentyCommandsInOneResponse() throws Exception {
+        try (RunningServer server = start(1, 5000); Peer client = server.connect()) {
+            for (int i = 1; i <= 21; i++) {
+                assertEquals("OK mục-" + i, client.request("ECHO mục-" + i));
+            }
+
+            String[] entries = client.request("HISTORY").split("\\\\n");
+            assertEquals(20, entries.length);
+            assertTrue(entries[0].endsWith(" ECHO mục-2"));
+            assertTrue(entries[19].endsWith(" ECHO mục-21]"));
+            assertEquals("OK tiếp tục", client.request("ECHO tiếp tục"));
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {"", " \t ", "UNKNOWN", "BUG", "BAD"})
     void returnsErrorsAndKeepsConnectionUsable(String line) throws Exception {

@@ -148,7 +148,7 @@ Dự án sử dụng file standalone `junit-platform-console-standalone-1.14.4.j
 - Dòng quá 4096 ký tự bị từ chối ngay khi đọc, trả `ERR ERR_SYNTAX` và đóng phiên. Lỗi cú pháp/lệnh thông thường vẫn giữ kết nối cho lệnh tiếp theo.
 - `stop()` và shutdown hook đóng cổng, đóng socket đang chạy/chờ rồi đợi worker kết thúc trong thời hạn hữu hạn. Một instance server chỉ khởi động một lần.
 - F05 dùng Registry/Dispatcher thật của F04. Điểm chạy `main` hiện khởi tạo registry rỗng; các handler TIME/DATE, ECHO/UPPER và STATS sẽ được đăng ký khi hoàn thiện F06/F07/F09. Những Lambda trong test chỉ là dữ liệu kiểm thử hạ tầng mạng.
-- Bộ đếm F08 đã tích hợp vào vòng đời kết nối; F12 nạp/lưu thống kê qua repository khi khởi động/dừng server. Lịch sử, rate limiter và lệnh QUIT/EXIT thuộc F14/F15/F16, chưa được kích hoạt.
+- Bộ đếm F08 đã tích hợp vào vòng đời kết nối; F12 nạp/lưu thống kê qua repository khi khởi động/dừng server. Lịch sử từng phiên được xử lý trong F14.
 - Kiểm thử mạng nằm trong `test/mang/CommandServerTest.java`, gồm nhiều client đồng thời, lỗi lệnh, timeout, quá tải, mất kết nối, cổng bị chiếm và shutdown hook trong JVM riêng.
 
 ### 4.6. Máy khách tương tác F11
@@ -185,3 +185,18 @@ COMMAND,TIME,1,2026-11-21T10:00
 - Dữ liệu được ghi vào tệp tạm cùng thư mục; đóng writer rồi mới thay thế tệp cũ, ưu tiên thao tác atomic nếu hệ thống tệp hỗ trợ. Lỗi đọc/ghi được báo kèm nguyên nhân gốc.
 - F12 hiện lưu khi dừng bình thường, gồm shutdown hook. Tắt cưỡng bức không chạy hook có thể mất số liệu của phiên hiện tại; chưa có lưu định kỳ. Tệp thống kê và tệp tạm mặc định không đưa vào Git.
 - Kiểm thử nằm ở `test/luutru/MetricsRepositoryTest.java` và `test/mang/MetricsPersistenceTest.java`, gồm khôi phục qua các lần chạy và main/shutdown hook thật trong JVM riêng.
+
+### 4.8. Lịch sử lệnh F14
+
+Gõ `HISTORY` trong `ConsoleClient` để xem tối đa 20 lệnh chạy thành công gần nhất của kết nối hiện tại. Kết nối mới trả `OK []`. Lịch sử chỉ tồn tại trong bộ nhớ của phiên.
+
+Mỗi mục gồm thời điểm máy chủ nhận lệnh, tên lệnh và tham số. Các mục xếp từ cũ đến mới. Ký tự `\n` phân cách các mục trên cùng một dòng phản hồi.
+
+```text
+> ECHO Xin chào
+OK Xin chào
+> HISTORY
+OK [2026-12-02 10:30:00 ECHO Xin chào]
+```
+
+`HISTORY` không nhận tham số. Lượt xem thành công được đếm trong `STATS`. Danh sách lịch sử bỏ qua `HISTORY` và các lệnh lỗi.

@@ -26,9 +26,9 @@ class HelpHandlerTest {
     }
 
     @Test
-    @DisplayName("Registry rỗng vẫn trả về kết quả hợp lệ gồm hai lệnh điều khiển phiên EXIT và QUIT")
-    void emptyRegistryReturnsSessionExitCommands() {
-        assertEquals("Commands: EXIT, QUIT", helpHandler.apply(""));
+    @DisplayName("Registry rỗng vẫn trả về kết quả hợp lệ gồm các lệnh theo phiên EXIT, HISTORY và QUIT")
+    void emptyRegistryReturnsSessionCommands() {
+        assertEquals("Commands: EXIT, HISTORY, QUIT", helpHandler.apply(""));
     }
 
     @Test
@@ -45,7 +45,7 @@ class HelpHandlerTest {
         registry.register("HELP", helpHandler);
 
         assertEquals(
-                "Commands: CALC <expr>, DATE, ECHO <text>, EXIT, HELP, QUIT, STATS, TIME, UPPER <text>",
+                "Commands: CALC <expr>, DATE, ECHO <text>, EXIT, HELP, HISTORY, QUIT, STATS, TIME, UPPER <text>",
                 helpHandler.apply("")
         );
     }
@@ -54,11 +54,11 @@ class HelpHandlerTest {
     @DisplayName("Hiển thị động các lệnh mở rộng đăng ký sau khi HelpHandler đã được khởi tạo")
     void dynamicallyReflectsNewlyRegisteredCommands() {
         registry.register("ECHO", new EchoHandler());
-        assertEquals("Commands: ECHO <text>, EXIT, QUIT", helpHandler.apply(""));
+        assertEquals("Commands: ECHO <text>, EXIT, HISTORY, QUIT", helpHandler.apply(""));
 
         // Đăng ký động lệnh mở rộng chưa có mô tả cú pháp riêng
         registry.register("PING", args -> "PONG");
-        assertEquals("Commands: ECHO <text>, EXIT, PING, QUIT", helpHandler.apply(""));
+        assertEquals("Commands: ECHO <text>, EXIT, HISTORY, PING, QUIT", helpHandler.apply(""));
     }
 
     @Test
@@ -67,14 +67,14 @@ class HelpHandlerTest {
         registry.register("QUIT", args -> "BYE");
         registry.register("ECHO", new EchoHandler());
 
-        assertEquals("Commands: ECHO <text>, EXIT, QUIT", helpHandler.apply(""));
+        assertEquals("Commands: ECHO <text>, EXIT, HISTORY, QUIT", helpHandler.apply(""));
     }
 
     @Test
     @DisplayName("Bỏ qua tham số null, rỗng hoặc tham số thừa mà không báo lỗi")
     void ignoresNullEmptyAndExtraArguments() {
         registry.register("TIME", args -> "12:00:00");
-        String expected = "Commands: EXIT, QUIT, TIME";
+        String expected = "Commands: EXIT, HISTORY, QUIT, TIME";
 
         assertEquals(expected, helpHandler.apply(null));
         assertEquals(expected, helpHandler.apply(""));
@@ -92,7 +92,7 @@ class HelpHandlerTest {
 
         KetQua ketQua = dispatcher.dispatch(Request.of("HELP", ""));
         assertInstanceOf(KetQua.ThanhCong.class, ketQua);
-        assertEquals("Commands: ECHO <text>, EXIT, HELP, QUIT", ((KetQua.ThanhCong) ketQua).duLieu());
+        assertEquals("Commands: ECHO <text>, EXIT, HELP, HISTORY, QUIT", ((KetQua.ThanhCong) ketQua).duLieu());
         assertEquals(1, metrics.getSnapshot().commandCounts().get("HELP"));
     }
 }

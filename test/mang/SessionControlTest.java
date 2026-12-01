@@ -93,7 +93,7 @@ class SessionControlTest {
             assertEquals("OK vẫn kết nối", client.request("ECHO vẫn kết nối"));
             String helpReply = client.request("HELP");
             assertEquals(
-                    "OK Commands: CALC <expr>, DATE, ECHO <text>, EXIT, HELP, QUIT, STATS, TIME, UPPER <text>",
+                    "OK Commands: CALC <expr>, DATE, ECHO <text>, EXIT, HELP, HISTORY, QUIT, STATS, TIME, UPPER <text>",
                     helpReply
             );
 
@@ -116,7 +116,7 @@ class SessionControlTest {
         try (RunningServer server = startServer(2); Peer client = server.connect()) {
             String helpReply = client.request("help");
             assertEquals(
-                    "OK Commands: CALC <expr>, DATE, ECHO <text>, EXIT, HELP, QUIT, STATS, TIME, UPPER <text>",
+                    "OK Commands: CALC <expr>, DATE, ECHO <text>, EXIT, HELP, HISTORY, QUIT, STATS, TIME, UPPER <text>",
                     helpReply
             );
             assertEquals("OK tiếp tục", client.request("ECHO tiếp tục"));

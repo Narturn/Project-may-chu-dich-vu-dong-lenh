@@ -8,11 +8,12 @@ import java.util.stream.Stream;
 
 /**
  * Bộ xử lý lệnh HELP (F16 - Tính năng mở rộng), liệt kê danh sách lệnh được hỗ trợ từ registry
- * cùng các lệnh điều khiển phiên QUIT/EXIT bằng Java Streams API.
+ * cùng các lệnh theo phiên HISTORY, QUIT và EXIT bằng Java Streams API.
  */
 public class HelpHandler implements Function<String, String> {
 
-    private static final Set<String> SESSION_COMMANDS = Set.of("QUIT", "EXIT");
+    private static final Set<String> SESSION_COMMANDS = Set.of(
+            "QUIT", "EXIT", SessionHistoryManager.COMMAND_NAME);
 
     private static final Map<String, String> COMMAND_SYNTAX = Map.of(
             "CALC", "CALC <expr>",

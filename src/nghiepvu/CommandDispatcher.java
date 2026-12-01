@@ -36,11 +36,19 @@ public class CommandDispatcher {
      * @throws IllegalArgumentException nếu request là null
      */
     public KetQua dispatch(Request request) {
+        return dispatch(request, null);
+    }
+
+    /** Ưu tiên bộ xử lý của phiên rồi tra bộ xử lý dùng chung. */
+    public KetQua dispatch(Request request, CommandRegistry sessionCommands) {
         if (request == null) {
             throw new IllegalArgumentException("Request không được null");
         }
 
-        Optional<Function<String, String>> handlerOpt = registry.getHandler(request.command());
+        Optional<Function<String, String>> sessionHandler = sessionCommands == null
+                ? Optional.empty()
+                : sessionCommands.getHandler(request.command());
+        Optional<Function<String, String>> handlerOpt = sessionHandler.or(() -> registry.getHandler(request.command()));
         if (handlerOpt.isEmpty()) {
             return new KetQua.ThatBai(ErrorCode.ERR_UNKNOWN_COMMAND,
                     "Lệnh '" + request.command() + "' không tồn tại trong hệ thống");
