@@ -7,6 +7,7 @@ import nghiepvu.CalcHandler;
 import nghiepvu.CommandDispatcher;
 import nghiepvu.CommandRegistry;
 import nghiepvu.EchoHandler;
+import nghiepvu.HelpHandler;
 import nghiepvu.MetricsCollector;
 import nghiepvu.StatsHandler;
 import nghiepvu.TimeHandler;
@@ -219,6 +220,7 @@ public class CommandServer {
         registry.register("DATE", timeHandler::handleDate);
         registry.register("STATS", new StatsHandler(metrics));
         registry.register("CALC", new CalcHandler());
+        registry.register("HELP", new HelpHandler(registry));
         CommandDispatcher dispatcher = new CommandDispatcher(registry, metrics);
         MetricsRepository repository = new MetricsRepository(Path.of("data", "metrics.csv"));
         new CommandServer(port, dispatcher, metrics, repository).start();

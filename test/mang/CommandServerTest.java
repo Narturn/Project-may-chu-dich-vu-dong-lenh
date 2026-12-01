@@ -67,7 +67,8 @@ class CommandServerTest {
             assertTrue(second.request("HISTORY").matches(
                     "OK \\[\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2} ECHO phiên hai\\]"));
 
-            first.close();
+            assertEquals("OK BYE", first.request("QUIT"));
+            assertNull(first.read());
             try (Peer reconnected = server.connect()) {
                 assertEquals("OK []", reconnected.request("HISTORY"));
             }
