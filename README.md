@@ -150,3 +150,19 @@ Dự án sử dụng file standalone `junit-platform-console-standalone-1.14.4.j
 - F05 dùng Registry/Dispatcher thật của F04. Điểm chạy `main` hiện khởi tạo registry rỗng; các handler TIME/DATE, ECHO/UPPER và STATS sẽ được đăng ký khi hoàn thiện F06/F07/F09. Những Lambda trong test chỉ là dữ liệu kiểm thử hạ tầng mạng.
 - Bộ đếm F08 và lưu CSV F12 chưa triển khai nên F05 chưa gọi các hàm thống kê hoặc repository. Lịch sử, rate limiter và lệnh QUIT/EXIT thuộc F14/F15/F16, chưa được kích hoạt.
 - Kiểm thử mạng nằm trong `test/mang/CommandServerTest.java`, gồm nhiều client đồng thời, lỗi lệnh, timeout, quá tải, mất kết nối, cổng bị chiếm và shutdown hook trong JVM riêng.
+
+### 4.6. Máy khách tương tác F11
+
+Khởi động server trước, sau đó mở terminal khác để chạy client:
+
+```bash
+java -cp bin mang.ConsoleClient
+java -cp bin mang.ConsoleClient 127.0.0.1 8080
+```
+
+- Nếu bỏ tham số, client kết nối `localhost:8080`. Nhập `TIME`, `DATE`, `ECHO Xin chào`, `UPPER xin chào` hoặc `STATS` rồi nhấn Enter; phản hồi `OK ...` / `ERR ...` được hiển thị nguyên dòng.
+- Client đọc/ghi UTF-8. Thời gian chờ kết nối là 5 giây; thời gian chờ phản hồi là 65 giây. Khi mất kết nối hoặc hết thời gian chờ, client báo lỗi và đóng phiên.
+- Gõ `QUIT` hoặc `EXIT` (không phân biệt hoa/thường) để thoát ngay tại client; chưa gửi lệnh điều khiển phiên F16 lên server. EOF cũng kết thúc phiên; shutdown hook đóng kết nối khi JVM thoát, gồm Ctrl+C thông thường.
+- Mỗi yêu cầu chỉ có một dòng, tối đa 4096 ký tự. Lỗi nhập quá dài được báo tại client và vẫn cho nhập tiếp; lỗi lệnh do server trả về cũng không làm kết thúc phiên.
+- `ConsoleClient` hỗ trợ `try-with-resources` khi dùng từ mã Java. Socket được đóng khi kết thúc vòng nhập; các luồng console của bên gọi được giữ mở.
+- Kiểm thử F11 nằm tại `test/mang/ConsoleClientTest.java`, gồm giao tiếp với server thật, EOF, thoát cục bộ, mất kết nối, timeout và chạy client trong JVM riêng.
