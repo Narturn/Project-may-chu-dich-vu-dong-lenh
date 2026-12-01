@@ -20,6 +20,7 @@ import java.io.PrintWriter;
 import java.net.Socket;
 import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.util.UUID;
 
 /**
  * Worker F05 đọc lệnh một dòng, gọi nghiệp vụ F04, chuyển KetQua thành Response và gửi qua TCP.
@@ -37,6 +38,7 @@ public class ClientHandler implements Runnable {
     private final SessionHistoryManager sessionHistory;
     private final CommandRegistry sessionCommands = new CommandRegistry();
     private final RateLimiter rateLimiter;
+    private final String clientKey = UUID.randomUUID().toString();
     private boolean skipLf;
 
     public ClientHandler(Socket clientSocket, CommandDispatcher dispatcher, MetricsCollector metrics) {
@@ -79,6 +81,12 @@ public class ClientHandler implements Runnable {
                 }
                 if (line == null) break;
 
+                if (rateLimiter != null && !rateLimiter.tryAcquire(clientKey)) {
+                    ErrorCode error = ErrorCode.ERR_RATE_LIMIT_EXCEEDED;
+                    sendResponse(Response.err(error, error.getDefaultMessage()));
+                    continue;
+                }
+
                 Request request;
                 try {
                     request = parser.parse(line);
@@ -108,6 +116,9 @@ public class ClientHandler implements Runnable {
         } catch (IOException e) {
             System.err.println("Kết thúc kết nối client: " + e.getMessage());
         } finally {
+            if (rateLimiter != null) {
+                rateLimiter.evictClient(clientKey);
+            }
             if (metrics != null) {
                 metrics.decrementActiveConnection();
             }

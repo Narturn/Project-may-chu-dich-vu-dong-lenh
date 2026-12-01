@@ -9,6 +9,7 @@ import nghiepvu.CommandRegistry;
 import nghiepvu.EchoHandler;
 import nghiepvu.HelpHandler;
 import nghiepvu.MetricsCollector;
+import nghiepvu.RateLimiter;
 import nghiepvu.StatsHandler;
 import nghiepvu.TimeHandler;
 import nghiepvu.UpperHandler;
@@ -38,6 +39,8 @@ public class CommandServer {
     public static final int DEFAULT_PORT = 8080;
     public static final int DEFAULT_THREAD_POOL_SIZE = 10;
     public static final int DEFAULT_SO_TIMEOUT_MS = 60_000;
+    private static final int MAX_REQUESTS_PER_WINDOW = 30;
+    private static final long RATE_WINDOW_MILLIS = 10_000;
 
     private final int port;
     private volatile boolean isRunning;
@@ -47,6 +50,7 @@ public class CommandServer {
     private final CommandDispatcher dispatcher;
     private final MetricsCollector metrics;
     private final MetricsRepository repository;
+    private final RateLimiter rateLimiter = new RateLimiter(MAX_REQUESTS_PER_WINDOW, RATE_WINDOW_MILLIS);
     private final Set<Socket> clientSockets = ConcurrentHashMap.newKeySet();
     // Tối đa n phiên đang chạy và n phiên chờ; tránh hàng đợi không giới hạn của fixed pool.
     private final long maxConnections;
@@ -136,7 +140,7 @@ public class CommandServer {
         try {
             threadPool.execute(() -> {
                 try {
-                    new ClientHandler(client, dispatcher, metrics).run();
+                    new ClientHandler(client, dispatcher, metrics, null, rateLimiter).run();
                 } finally {
                     clientSockets.remove(client);
                 }
