@@ -3,6 +3,7 @@ package mang;
 import giaothuc.ErrorCode;
 import giaothuc.Response;
 import luutru.MetricsRepository;
+import nghiepvu.CalcHandler;
 import nghiepvu.CommandDispatcher;
 import nghiepvu.CommandRegistry;
 import nghiepvu.EchoHandler;
@@ -208,6 +209,7 @@ public class CommandServer {
         registry.register("TIME", timeHandler::handleTime);
         registry.register("DATE", timeHandler::handleDate);
         registry.register("STATS", new StatsHandler(metrics));
+        registry.register("CALC", new CalcHandler());
         CommandDispatcher dispatcher = new CommandDispatcher(registry, metrics);
         new CommandServer(port, dispatcher, metrics, null).start();
     }
