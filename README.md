@@ -206,6 +206,37 @@ Terminal 4 (Client C) ──┘
 - Server phục vụ đồng thời qua bể luồng cố định mặc định **10 workers** (tối đa **20 kết nối** bao gồm đang phục vụ và đang chờ trong hàng đợi).
 - Khi một Client thoát (`QUIT`/`EXIT` hoặc đóng cửa sổ), các Client khác vẫn hoạt động bình thường. Bạn có thể gõ `STATS` ở một Client đang mở để xem `TotalConnections` và `ActiveConnections` cập nhật theo thời gian thực.
 
+### Bước 6: Đóng gói và chạy bằng tệp JAR
+
+Để đóng gói ứng dụng thành tệp `.jar` thực thi độc lập (chỉ gồm mã nguồn chính trong `src/`, không kèm file test):
+
+- **Linux / macOS:**
+
+```bash
+rm -rf bin && mkdir -p bin
+javac -encoding UTF-8 -d bin $(find src -name "*.java")
+jar cfe command-server.jar mang.CommandServer -C bin .
+```
+
+- **Windows (PowerShell):**
+
+```powershell
+if (Test-Path bin) { Remove-Item -Recurse -Force bin }
+New-Item -ItemType Directory -Path bin | Out-Null
+javac -encoding UTF-8 -d bin (Get-ChildItem -Path src -Recurse -Filter *.java).FullName
+jar cfe command-server.jar mang.CommandServer -C bin .
+```
+
+Chạy Server và Client trực tiếp từ `command-server.jar`:
+
+```bash
+# Terminal 1 — Khởi động Server (mặc định cổng 8080, hoặc truyền cổng: java -jar command-server.jar 9090)
+java -jar command-server.jar
+
+# Terminal 2 — Kết nối Client (mặc định localhost:8080, hoặc truyền host port)
+java -cp command-server.jar mang.ConsoleClient
+```
+
 ---
 
 ## 5. Danh mục lệnh chi tiết
