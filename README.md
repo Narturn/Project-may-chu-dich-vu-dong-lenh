@@ -1,208 +1,442 @@
 # Máy Chủ Dịch Vụ Dòng Lệnh (Command-Line Service Server)
-## Đề Tài 31 — Học Phần Lập Trình Java Nâng Cao (AJP201)
 
-Hệ thống máy chủ dịch vụ dòng lệnh đa luồng qua giao thức mạng TCP/IP bằng Java 21 thuần (Standard Library, không phụ thuộc framework bên thứ ba ngoài JUnit 5 cho kiểm thử). Hệ thống tuân thủ kiến trúc phân tầng, nguyên tắc phân tách trách nhiệm (Separation of Concerns), an toàn luồng và xử lý lỗi chuẩn mực.
+> **Học phần:** Lập trình Java nâng cao (`AJP201`) — **Đề tài 31**  
+> **Công nghệ:** Java 21 LTS thuần (Standard Library), TCP Socket, Multithreading (`ExecutorService`), Collections, Java Streams API, JUnit 5.
+
+## Mục lục
+
+1. [Tổng quan dự án](#1-tổng-quan-dự-án)
+2. [Tính năng hệ thống](#2-tính-năng-hệ-thống)
+3. [Yêu cầu môi trường](#3-yêu-cầu-môi-trường)
+4. [Hướng dẫn chạy nhanh](#4-hướng-dẫn-chạy-nhanh)
+5. [Danh mục lệnh chi tiết](#5-danh-mục-lệnh-chi-tiết)
+6. [Xử lý lỗi và giới hạn hệ thống](#6-xử-lý-lỗi-và-giới-hạn-hệ-thống)
+7. [Lưu trữ và khôi phục dữ liệu](#7-lưu-trữ-và-khôi-phục-dữ-liệu)
+8. [Chạy kiểm thử tự động](#8-chạy-kiểm-thử-tự-động)
+9. [Cấu trúc dự án](#9-cấu-trúc-dự-án)
+10. [Thành viên thực hiện](#10-thành-viên-thực-hiện)
+11. [Thông tin học phần](#11-thông-tin-học-phần)
 
 ---
 
-## 1. Cấu Trúc Dự Án (Project Structure)
+## 1. Tổng quan dự án
 
-Dự án được tổ chức theo kiến trúc 3 tầng chuẩn mực kết hợp mô hình chia sẻ:
+**Command-Line Service Server** là hệ thống mạng theo mô hình **Client–Server** sử dụng **Java TCP Socket**, cho phép nhiều máy khách dòng lệnh kết nối đồng thời, gửi lệnh văn bản UTF-8 một dòng và nhận phản hồi chuẩn hóa (`OK <kết_quả>` hoặc `ERR <mã_lỗi> <thông_báo>`).
 
-```
-Project-may-chu-dich-vu-dong-lenh/
-├── src/                               # Toàn bộ mã nguồn Java 21
-│   ├── giaothuc/                      # Tầng Phân tích & Giao thức (Protocol & Shared Models)
-│   │   ├── CommandException.java      # Custom unchecked exception (mang ErrorCode)
-│   │   ├── ErrorCode.java             # Danh mục mã lỗi enum chuẩn
-│   │   ├── ProtocolParser.java        # Phân tích cú pháp dòng lệnh thô thành Request
-│   │   ├── Request.java               # Record bất biến biểu diễn bản tin yêu cầu
-│   │   ├── Response.java              # Record bản tin phản hồi giao thức TCP (OK/ERR)
-│   │   └── StatusCode.java            # Enum trạng thái phản hồi (OK, ERR)
-│   ├── nghiepvu/                      # Tầng Nghiệp vụ & Điều phối (Core Domain & Dispatching)
-│   │   ├── KetQua.java                # Sealed interface kết quả nội bộ (ThanhCong, ThatBai)
-│   │   ├── CommandRegistry.java       # Đăng ký & tra cứu Map<String, Function<String, String>>
-│   │   ├── CommandDispatcher.java     # Điều phối lệnh, bắt ngoại lệ & trả KetQua
-│   │   ├── MetricsCollector.java      # Bộ đếm thống kê an toàn luồng (In-memory state)
-│   │   ├── MetricsSnapshot.java       # Record sao chụp bất biến dữ liệu thống kê
-│   │   ├── TimeHandler.java           # Xử lý lệnh TIME và DATE (F06)
-│   │   ├── EchoHandler.java           # Xử lý lệnh ECHO (F07)
-│   │   ├── UpperHandler.java          # Xử lý lệnh UPPER (F07)
-│   │   ├── StatsHandler.java          # Xử lý lệnh STATS bằng Streams API (F09)
-│   │   ├── CalcHandler.java           # Xử lý biểu thức CALC (F13 - Mở rộng)
-│   │   ├── HelpHandler.java           # Trợ giúp lệnh HELP (F16 - Mở rộng)
-│   │   ├── SessionHistoryManager.java # Quản lý lịch sử lệnh theo phiên (F14 - Mở rộng)
-│   │   └── RateLimiter.java           # Giới hạn tần suất gọi lệnh (F15 - Mở rộng)
-│   ├── luutru/                        # Tầng Dữ liệu & Lưu trữ (Data & Persistence)
-│   │   └── MetricsRepository.java     # Đọc/ghi CSV qua MetricsSnapshot với try-with-resources
-│   └── mang/                          # Tầng Mạng & Giao tiếp (Network & Presentation)
-│       ├── CommandServer.java         # Máy chủ ServerSocket + ExecutorService + setSoTimeout
-│       ├── ClientHandler.java         # Worker xử lý phiên kết nối của một client
-│       └── ConsoleClient.java         # Ứng dụng khách dòng lệnh tương tác (Console UI)
-├── docs/                              # Tài liệu phân tích và thiết kế
-│   ├── danh-sach-chuc-nang.md         # Phân tích 16 chức năng (F01–F16)
-│   └── so-do/                         # Kế hoạch thiết kế, rà soát và sơ đồ Draw.io
-├── data/                              # Thư mục lưu trữ tệp số liệu bền vững (metrics.csv)
-├── test/                              # Thư mục chứa các ca kiểm thử JUnit 5
-└── reference/                         # Tài liệu học phần và kế hoạch triển khai
+Hệ thống được xây dựng hoàn toàn bằng **Java 21 Standard Library** (không phụ thuộc framework ngoài, chỉ dùng JUnit 5 cho kiểm thử), tuân thủ kiến trúc phân tầng rõ ràng: tầng nghiệp vụ (`nghiepvu`) độc lập hoàn toàn với tầng mạng (`mang`) và tầng lưu trữ (`luutru`).
+
+```mermaid
+flowchart LR
+    C1["ConsoleClient A"] -->|TCP UTF-8| S["CommandServer (ExecutorService)"]
+    C2["ConsoleClient B"] -->|TCP UTF-8| S
+    C3["ConsoleClient C"] -->|TCP UTF-8| S
+
+    S --> H["ClientHandler (Worker)"]
+    H --> RL["RateLimiter (F15)"]
+    H --> P["ProtocolParser (F03)"]
+    H --> D["CommandDispatcher (F04)"]
+    H --> SH["SessionHistoryManager (F14)"]
+
+    D --> R["CommandRegistry (Map)"]
+    D --> M["MetricsCollector (F08)"]
+    R --> CMD["Handlers: TIME, DATE, ECHO, UPPER, STATS, CALC, HELP"]
+    M <-->|MetricsSnapshot| REPO["MetricsRepository (F12) - data/metrics.csv"]
 ```
 
 ---
 
-## 2. Các Quyết Định Kỹ Thuật Đã Thống Nhất
+## 2. Tính năng hệ thống
 
-1. **Custom Exception:** `CommandException extends RuntimeException`, mang `ErrorCode` và thông điệp lỗi, tương thích 100% với `Function<String, String>` mà không vi phạm quy tắc biên dịch Lambda.
-2. **Phân tách kết quả:** `CommandDispatcher` trả về `KetQua` (`KetQua.ThanhCong` / `KetQua.ThatBai`) nội bộ cho tầng nghiệp vụ. `ClientHandler` chịu trách nhiệm chuyển đổi sang `Response` (TCP protocol message).
-3. **Phân tầng Metrics:** `MetricsCollector` thuộc package `nghiepvu` quản lý bộ đếm an toàn luồng trong RAM và tạo `MetricsSnapshot`; `MetricsRepository` thuộc package `luutru` đọc/ghi `metrics.csv` qua `MetricsSnapshot`.
-4. **Mô hình đa luồng:** `ExecutorService` với Bể luồng cố định (mặc định 10 workers) kết hợp `Socket.setSoTimeout(60_000)` để giải phóng worker khi client nhàn rỗi, tránh nghẽn hàng đợi `LinkedBlockingQueue`.
-5. **Mã lỗi Rate Limiter:** Thống nhất dùng `ErrorCode.ERR_RATE_LIMIT_EXCEEDED`.
-6. **Phương thức Snapshot:** Thống nhất tên phương thức `MetricsCollector.getSnapshot()`.
-7. **Bản tin Response:** Sử dụng `record Response(StatusCode status, String payload)`.
+Toàn bộ **16 chức năng (F01–F16)** trong đặc tả đề tài đã được hoàn thiện và kiểm thử:
 
----
+### 2.1. Danh sách chức năng theo nhóm
 
-## 3. Yêu Cầu Môi Trường
+| Nhóm | Mã | Chức năng | Thành phần chính |
+|---|---|---|---|
+| **Phần lõi (Core)** | **F01** | Mô hình bản tin giao thức bất biến `Request` / `Response` | `Request`, `Response`, `StatusCode` |
+| | **F02** | Hệ thống mã lỗi chuẩn và ngoại lệ `CommandException` | `ErrorCode`, `CommandException` |
+| | **F03** | Phân tích cú pháp dòng lệnh văn bản UTF-8 | `ProtocolParser` |
+| | **F04** | Khung đăng ký `Map<String, Function<String, String>>` và điều phối lệnh | `CommandRegistry`, `CommandDispatcher`, `KetQua` |
+| | **F05** | Máy chủ TCP đa luồng (`ExecutorService` Fixed Thread Pool + `setSoTimeout`) | `CommandServer`, `ClientHandler` |
+| **Chức năng chính** | **F06** | Lệnh thời gian hệ thống `TIME` và `DATE` (`java.time`) | `TimeHandler` |
+| | **F07** | Lệnh xử lý chuỗi `ECHO` và `UPPER` (hỗ trợ Unicode UTF-8) | `EchoHandler`, `UpperHandler` |
+| | **F08** | Bộ đếm thống kê an toàn luồng (kết nối & tần suất lệnh) | `MetricsCollector`, `MetricsSnapshot` |
+| | **F09** | Lệnh `STATS` tổng hợp và sắp xếp thống kê bằng Java Streams API | `StatsHandler` |
+| | **F10** | Chuẩn hóa phản hồi trạng thái `OK` / `ERR` một dòng an toàn | `Response` |
+| | **F11** | Ứng dụng máy khách dòng lệnh tương tác (`ConsoleClient`) | `ConsoleClient` |
+| | **F12** | Lưu trữ và khôi phục số liệu thống kê ra tệp CSV | `MetricsRepository` |
+| **Mở rộng (Extended)** | **F13** | Lệnh `CALC` đánh giá biểu thức toán học (Shunting-yard / Postfix) | `CalcHandler` |
+| | **F14** | Lệnh `HISTORY` xem lịch sử lệnh theo từng phiên kết nối | `SessionHistoryManager` |
+| | **F15** | Bộ lọc giới hạn tốc độ trượt cửa sổ thời gian (Rate Limiter) | `RateLimiter` |
+| | **F16** | Lệnh trợ giúp `HELP` động và điều khiển phiên `QUIT` / `EXIT` | `HelpHandler`, `ClientHandler` |
 
-- **Java Development Kit (JDK):** Java 21 LTS (Oracle JDK, Eclipse Temurin hoặc OpenJDK 21).
-- Kiểm tra phiên bản môi trường:
-  ```bash
-  java -version
-  javac -version
-  ```
-  *(Cả hai lệnh đều phải báo phiên bản `21.x.x`)*.
+### 2.2. Tóm tắt nhanh các lệnh hỗ trợ
 
----
+| Lệnh | Mô tả | Ví dụ |
+|---|---|---|
+| `HELP` | Liệt kê tất cả lệnh đang hỗ trợ | `HELP` |
+| `TIME` | Xem giờ hiện tại (`HH:mm:ss`) | `TIME` |
+| `DATE` | Xem ngày hiện tại (`yyyy-MM-dd`) | `DATE` |
+| `ECHO` | Phản hồi nguyên văn chuỗi tham số | `ECHO Xin chào Java` |
+| `UPPER` | Chuyển chuỗi tham số sang chữ in hoa | `UPPER xin chào` |
+| `STATS` | Xem thống kê kết nối và lượt dùng lệnh | `STATS` |
+| `CALC` | Tính giá trị biểu thức toán học | `CALC (2 + 3) * 4` |
+| `HISTORY` | Xem tối đa 20 lệnh thành công gần nhất trong phiên | `HISTORY` |
+| `QUIT` / `EXIT` | Thoát phiên kết nối an toàn | `QUIT` |
 
-## 4. Biên Dịch & Chạy Chương Trình
-
-### 4.1. Biên dịch toàn bộ mã nguồn
-
-Mở terminal tại thư mục gốc của dự án (`Project-may-chu-dich-vu-dong-lenh`):
-
-- **Trên Linux / macOS (Bash):**
-  ```bash
-  mkdir -p bin
-  javac -d bin $(find src -name "*.java")
-  ```
-
-- **Trên Windows (PowerShell):**
-  ```powershell
-  if (!(Test-Path bin)) { New-Item -ItemType Directory -Path bin }
-  javac -d bin (Get-ChildItem -Path src -Recurse -Filter *.java).FullName
-  ```
-
-- **Trên Windows (CMD):**
-  ```cmd
-  if not exist bin mkdir bin
-  dir /s /b src\*.java > sources.txt
-  javac -d bin @sources.txt
-  del sources.txt
-  ```
+Ngoài ra, máy chủ tự động kích hoạt **Rate Limiter (F15)** giới hạn tối đa **30 yêu cầu / 10 giây** trên mỗi kết nối TCP.
 
 ---
 
-### 4.2. Khởi chạy Máy chủ (CommandServer)
+## 3. Yêu cầu môi trường
 
-Sau khi biên dịch thành công vào thư mục `bin`:
+- **Java Development Kit (JDK):** Phiên bản **Java 21 LTS** trở lên (OpenJDK 21, Eclipse Temurin 21 hoặc Oracle JDK 21).
+- **Không yêu cầu IDE** hay công cụ build (Maven/Gradle) — biên dịch và chạy trực tiếp từ dòng lệnh.
+- **Kiểm thử đơn vị:** File `lib/junit-platform-console-standalone-1.14.4.jar` đã được tích hợp sẵn trong repository.
+
+Kiểm tra phiên bản Java trên máy:
+
+```bash
+java -version
+javac -version
+```
+
+Cả hai lệnh cần hiển thị phiên bản `21.x.x` (hoặc mới hơn).
+
+---
+
+## 4. Hướng dẫn chạy nhanh
+
+### Bước 1: Clone repository
+
+```bash
+git clone https://github.com/Narturn/Project-may-chu-dich-vu-dong-lenh.git
+cd Project-may-chu-dich-vu-dong-lenh
+```
+
+### Bước 2: Biên dịch mã nguồn
+
+- **Linux / macOS (Bash hoặc Fish ≥ 3.4):**
+
+```bash
+mkdir -p bin
+javac -d bin $(find src -name "*.java")
+```
+
+- **Fish shell (mọi phiên bản):**
+
+```fish
+mkdir -p bin
+javac -d bin (find src -name "*.java")
+```
+
+- **Windows (PowerShell):**
+
+```powershell
+if (!(Test-Path bin)) { New-Item -ItemType Directory -Path bin }
+javac -d bin (Get-ChildItem -Path src -Recurse -Filter *.java).FullName
+```
+
+- **Windows (CMD):**
+
+```cmd
+if not exist bin mkdir bin
+dir /s /b src\*.java > sources.txt
+javac -d bin @sources.txt
+del sources.txt
+```
+
+### Bước 3: Khởi động Server (Terminal 1)
 
 ```bash
 java -cp bin mang.CommandServer
 ```
 
-Máy chủ sẽ lắng nghe mặc định trên cổng `8080` (hoặc cổng được chỉ định qua tham số dòng lệnh).
+- Mặc định server lắng nghe trên cổng **`8080`**.
+- Để chạy trên cổng khác (ví dụ `9090`):
 
----
+```bash
+java -cp bin mang.CommandServer 9090
+```
 
-### 4.3. Khởi chạy Máy khách (ConsoleClient)
+- **Dấu hiệu sẵn sàng:** Terminal hiển thị `Máy chủ đang lắng nghe cổng 8080`.
+- **Lưu ý:** Giữ nguyên Terminal này chạy trong suốt quá trình sử dụng. Khi muốn dừng server và lưu thống kê ra `data/metrics.csv`, nhấn **`Ctrl + C`**.
 
-Mở một cửa sổ terminal mới và chạy:
+### Bước 4: Khởi động Client (Terminal 2)
+
+Mở một cửa sổ Terminal mới tại cùng thư mục dự án:
 
 ```bash
 java -cp bin mang.ConsoleClient
 ```
 
-Mặc định máy khách sẽ kết nối tới `localhost:8080`.
+- Mặc định client kết nối tới **`localhost:8080`**.
+- Nếu kết nối tới địa chỉ hoặc cổng khác:
+
+```bash
+java -cp bin mang.ConsoleClient 127.0.0.1 9090
+```
+
+- Khi kết nối thành công, màn hình hiển thị dấu nhắc `>` để bạn nhập lệnh:
+
+```text
+Đã kết nối tới localhost:8080
+Nhập lệnh, QUIT/EXIT để thoát.
+> HELP
+OK Commands: CALC <expr>, DATE, ECHO <text>, EXIT, HELP, HISTORY, QUIT, STATS, TIME, UPPER <text>
+> ECHO Xin chào AJP201
+OK Xin chào AJP201
+> CALC (2 + 3) * 4 - 10 / 2
+OK 15
+> QUIT
+Đã ngắt kết nối.
+```
+
+### Bước 5: Kết nối đồng thời nhiều Client
+
+Bạn có thể mở thêm **Terminal 3**, **Terminal 4**, ... và chạy lại `java -cp bin mang.ConsoleClient` để nhiều người dùng kết nối song song tới cùng một Server:
+
+```text
+Terminal 2 (Client A) ──┐
+Terminal 3 (Client B) ──┼──▶ TCP :8080 ──▶ CommandServer (Fixed Thread Pool: 10 workers)
+Terminal 4 (Client C) ──┘
+```
+
+- Mỗi Client có một phiên độc lập, lịch sử `HISTORY` riêng và hạn mức `RateLimiter` riêng.
+- Server phục vụ đồng thời qua bể luồng cố định mặc định **10 workers** (tối đa **20 kết nối** bao gồm đang phục vụ và đang chờ trong hàng đợi).
+- Khi một Client thoát (`QUIT`/`EXIT` hoặc đóng cửa sổ), các Client khác vẫn hoạt động bình thường. Bạn có thể gõ `STATS` ở một Client đang mở để xem `TotalConnections` và `ActiveConnections` cập nhật theo thời gian thực.
 
 ---
 
-### 4.4. Biên dịch và Chạy kiểm thử đơn vị (Unit Tests - JUnit 5)
+## 5. Danh mục lệnh chi tiết
 
-Dự án sử dụng file standalone `junit-platform-console-standalone-1.14.4.jar` đặt tại thư mục `lib/`.
+> Mọi tên lệnh **không phân biệt chữ hoa/thường** (`time`, `Time`, `TIME` đều hợp lệ). Phản hồi thành công luôn có tiền tố `OK`, phản hồi lỗi luôn có tiền tố `ERR <MÃ_LỖI> <THÔNG_BÁO>`.
 
-- **Biên dịch cả mã nguồn (`src/`) và kiểm thử (`test/`):**
-  ```bash
-  mkdir -p bin
-  javac -cp "lib/junit-platform-console-standalone-1.14.4.jar:bin" -d bin $(find src test -name "*.java")
-  ```
+### 5.1. Nhóm lệnh tiện ích cơ bản (Utility Commands)
 
-- **Thực thi toàn bộ kiểm thử đơn vị:**
-  ```bash
-  java -jar lib/junit-platform-console-standalone-1.14.4.jar execute --class-path bin --scan-class-path
-  ```
+| Lệnh | Cú pháp | Mục đích | Ví dụ nhập | Kết quả minh họa |
+|---|---|---|---|---|
+| `TIME` | `TIME` | Trả về giờ hệ thống hiện tại (`HH:mm:ss`). Bỏ qua tham số thừa. | `TIME` | `OK 20:30:15` |
+| `DATE` | `DATE` | Trả về ngày hệ thống hiện tại (`yyyy-MM-dd`). Bỏ qua tham số thừa. | `DATE` | `OK 2026-12-05` |
+| `ECHO` | `ECHO [text]` | Phản hồi nguyên văn chuỗi tham số (hỗ trợ tiếng Việt UTF-8). Không có tham số trả `OK`. | `ECHO Xin chào Java 21` | `OK Xin chào Java 21` |
+| `UPPER` | `UPPER <text>` | Chuyển toàn bộ chuỗi tham số sang chữ in hoa (`Locale.ROOT`). Bắt buộc có tham số. | `UPPER xin chào việt nam` | `OK XIN CHÀO VIỆT NAM` |
 
-### 4.5. Phạm vi hiện tại của F05
+### 5.2. Nhóm lệnh tính toán (Mathematical Commands)
 
-- `CommandServer` lắng nghe TCP, mặc định cổng `8080`, 10 worker và timeout đọc 60 giây. Cổng `0` cho phép hệ điều hành chọn cổng trống; `getPort()` trả cổng thực tế.
-- Mỗi kết nối gửi được nhiều lệnh, đọc/ghi UTF-8, nhận đúng một dòng phản hồi cho mỗi lệnh. LF, CRLF và CR đều được hỗ trợ.
-- Giới hạn tổng số phiên đang chạy và chờ bằng hai lần số worker (mặc định 20). Kết nối vượt giới hạn nhận `ERR ERR_INTERNAL` kèm thông báo máy chủ bận rồi đóng.
-- Dòng quá 4096 ký tự bị từ chối ngay khi đọc, trả `ERR ERR_SYNTAX` và đóng phiên. Lỗi cú pháp/lệnh thông thường vẫn giữ kết nối cho lệnh tiếp theo.
-- `stop()` và shutdown hook đóng cổng, đóng socket đang chạy/chờ rồi đợi worker kết thúc trong thời hạn hữu hạn. Một instance server chỉ khởi động một lần.
-- F05 dùng Registry/Dispatcher thật của F04. Điểm chạy `main` hiện khởi tạo registry rỗng; các handler TIME/DATE, ECHO/UPPER và STATS sẽ được đăng ký khi hoàn thiện F06/F07/F09. Những Lambda trong test chỉ là dữ liệu kiểm thử hạ tầng mạng.
-- Bộ đếm F08 đã tích hợp vào vòng đời kết nối; F12 nạp/lưu thống kê qua repository khi khởi động/dừng server. Lịch sử từng phiên được xử lý trong F14.
-- Kiểm thử mạng nằm trong `test/mang/CommandServerTest.java`, gồm nhiều client đồng thời, lỗi lệnh, timeout, quá tải, mất kết nối, cổng bị chiếm và shutdown hook trong JVM riêng.
+| Lệnh | Cú pháp | Mục đích | Ví dụ nhập | Kết quả minh họa |
+|---|---|---|---|---|
+| `CALC` | `CALC <expr>` | Đánh giá biểu thức số học gồm `+`, `-`, `*`, `/`, ngoặc `()`, dấu một ngôi `+`/`-` (đầu biểu thức hoặc sau `(`), số thập phân và ký pháp khoa học (`e`/`E`). | `CALC (2 + 3) * 4` | `OK 20` |
 
-### 4.6. Máy khách tương tác F11
+**Các ví dụ chi tiết cho `CALC`:**
 
-Khởi động server trước, sau đó mở terminal khác để chạy client:
-
-```bash
-java -cp bin mang.ConsoleClient
-java -cp bin mang.ConsoleClient 127.0.0.1 8080
+```text
+> CALC 1 + 2                  -> OK 3
+> CALC 2 + 3 * 4              -> OK 14          (ưu tiên * / trước + -)
+> CALC 10 - 3 - 2             -> OK 5           (kết hợp trái sang phải)
+> CALC ((1 + 2) * (3 + 4))/7  -> OK 3           (ngoặc lồng nhau nhiều tầng)
+> CALC -5 + 3                 -> OK -2          (dấu âm một ngôi đầu biểu thức)
+> CALC 3 + (-5) * 2           -> OK -7          (số âm trong ngoặc)
+> CALC 5 / 2                  -> OK 2.5         (số thập phân)
+> CALC 1.5e+2 + 50            -> OK 200         (ký pháp khoa học)
 ```
 
-- Nếu bỏ tham số, client kết nối `localhost:8080`. Nhập `TIME`, `DATE`, `ECHO Xin chào`, `UPPER xin chào` hoặc `STATS` rồi nhấn Enter; phản hồi `OK ...` / `ERR ...` được hiển thị nguyên dòng.
-- Client đọc/ghi UTF-8. Thời gian chờ kết nối là 5 giây; thời gian chờ phản hồi là 65 giây. Khi mất kết nối hoặc hết thời gian chờ, client báo lỗi và đóng phiên.
-- Gõ `QUIT` hoặc `EXIT` (không phân biệt hoa/thường) để thoát ngay tại client; chưa gửi lệnh điều khiển phiên F16 lên server. EOF cũng kết thúc phiên; shutdown hook đóng kết nối khi JVM thoát, gồm Ctrl+C thông thường.
-- Mỗi yêu cầu chỉ có một dòng, tối đa 4096 ký tự. Lỗi nhập quá dài được báo tại client và vẫn cho nhập tiếp; lỗi lệnh do server trả về cũng không làm kết thúc phiên.
-- `ConsoleClient` hỗ trợ `try-with-resources` khi dùng từ mã Java. Socket được đóng khi kết thúc vòng nhập; các luồng console của bên gọi được giữ mở.
-- Kiểm thử F11 nằm tại `test/mang/ConsoleClientTest.java`, gồm giao tiếp với server thật, EOF, thoát cục bộ, mất kết nối, timeout và chạy client trong JVM riêng.
+> **Lưu ý:** Không chấp nhận hai toán tử đứng liền nhau ngoài ngoặc (ví dụ `1 + -2` hoặc `10 * -2` sẽ trả `ERR_SYNTAX`); hãy bọc số âm trong ngoặc như `10 * (-2)`.
 
-### 4.7. Lưu và khôi phục thống kê F12
+### 5.3. Nhóm lệnh thông tin & thống kê (Information Commands)
 
-- Server mặc định dùng `data/metrics.csv` tính từ thư mục đang chạy. Lần đầu chưa có tệp thì bắt đầu với bộ đếm rỗng; khi dừng bình thường sẽ tạo thư mục và tệp dữ liệu.
-- CSV dùng UTF-8, gồm bốn cột như ví dụ sau. Tên lệnh được chuẩn hóa chữ hoa; dấu phẩy và nháy kép trong tên được escape theo CSV.
+| Lệnh | Cú pháp | Mục đích | Ví dụ nhập | Kết quả minh họa |
+|---|---|---|---|---|
+| `HELP` | `HELP` | Liệt kê động toàn bộ lệnh đã đăng ký cùng `HISTORY`, `QUIT`, `EXIT` theo thứ tự bảng chữ cái. Bỏ qua tham số thừa. | `HELP` | `OK Commands: CALC <expr>, DATE, ECHO <text>, EXIT, HELP, HISTORY, QUIT, STATS, TIME, UPPER <text>` |
+| `STATS` | `STATS` | Tổng hợp tổng kết nối, kết nối đang hoạt động và số lượt thực thi từng lệnh bằng Streams API (giảm dần theo số lượt, bằng lượt thì tăng dần theo tên). Bỏ qua tham số thừa. | `STATS` | `OK TotalConnections=3 \| ActiveConnections=1 \| Commands=[ECHO=4, CALC=2, TIME=1]` |
+
+*(Khi chưa có lệnh nào thực thi thành công, phần danh sách lệnh hiển thị `Commands=[NONE]`. Lượt gọi `STATS` hiện tại được cộng vào bộ đếm sau khi trả kết quả, nên sẽ xuất hiện ở lần gọi `STATS` kế tiếp).*
+
+### 5.4. Nhóm lệnh điều khiển phiên (Session Commands)
+
+| Lệnh | Cú pháp | Mục đích | Ví dụ nhập | Kết quả minh họa |
+|---|---|---|---|---|
+| `HISTORY` | `HISTORY` | Hiển thị tối đa **20 lệnh thực thi thành công gần nhất** của kết nối hiện tại (từ cũ đến mới, phân cách bằng `\n` trên 1 dòng). Không nhận tham số; không lưu chính lệnh `HISTORY` và các lệnh lỗi. | `HISTORY` | `OK [2026-12-05 20:30:10 ECHO Xin chào\n2026-12-05 20:30:12 CALC 2+3]` (phiên mới trả `OK []`) |
+| `QUIT` / `EXIT` | `QUIT` hoặc `EXIT` | Kết thúc phiên làm việc an toàn. | `QUIT` | Xem ghi chú bên dưới |
+
+> **Lưu ý hành vi `QUIT` / `EXIT` giữa `ConsoleClient` và Server:**
+> - Khi gõ `QUIT` hoặc `EXIT` trong vòng lặp tương tác của `ConsoleClient`, ứng dụng client thoát cục bộ ngay, in `Đã ngắt kết nối.` và đóng kết nối TCP.
+> - Khi một TCP client (như `nc`, `telnet`, hoặc gọi `ConsoleClient.sendRequest("QUIT")`) gửi trực tiếp `QUIT` / `EXIT` tới Server:
+>   - Không có tham số → Server phản hồi `OK BYE`, gọi `flush()` rồi đóng phiên kết nối.
+>   - Có tham số thừa (ví dụ `QUIT now`) → Server phản hồi `ERR ERR_INVALID_ARGUMENT Lệnh QUIT không nhận tham số` và giữ nguyên kết nối.
+
+---
+
+## 6. Xử lý lỗi và giới hạn hệ thống
+
+### 6.1. Bảng mã lỗi chuẩn
+
+| Tình huống | Mã lỗi | Ý nghĩa |
+|---|---|---|
+| Lệnh không tồn tại | `ERR_UNKNOWN_COMMAND` | Tên lệnh chưa được đăng ký trong hệ thống |
+| Sai cú pháp | `ERR_SYNTAX` | Dòng rỗng, vượt quá 4096 ký tự, chứa ký tự xuống dòng lồng, hoặc sai cú pháp biểu thức `CALC` |
+| Tham số không hợp lệ | `ERR_INVALID_ARGUMENT` | Thiếu tham số bắt buộc (`UPPER`, `CALC`), chia cho 0, tràn số, hoặc truyền tham số thừa cho `HISTORY`/`QUIT`/`EXIT` |
+| Lỗi nội bộ | `ERR_INTERNAL` | Ngoại lệ không mong muốn trong handler hoặc server đã đạt giới hạn kết nối tối đa |
+| Vượt giới hạn tốc độ | `ERR_RATE_LIMIT_EXCEEDED` | Gửi quá **30 yêu cầu trong 10 giây** trên một kết nối |
+
+### 6.2. Ví dụ phản hồi lỗi thực tế
+
+```text
+>
+ERR ERR_SYNTAX Dòng lệnh không được rỗng
+> ABC
+ERR ERR_UNKNOWN_COMMAND Lệnh 'ABC' không tồn tại trong hệ thống
+> UPPER
+ERR ERR_INVALID_ARGUMENT Tham số của lệnh UPPER không được để trống
+> CALC 10 / 0
+ERR ERR_INVALID_ARGUMENT Không thể chia cho 0
+> CALC (1 + 2
+ERR ERR_SYNTAX Thiếu dấu ngoặc đóng ')'
+> HISTORY extra
+ERR ERR_INVALID_ARGUMENT HISTORY không nhận tham số
+```
+
+> **Tính bền vững của kết nối:** Khi Client gửi dòng rỗng, lệnh không tồn tại, sai cú pháp thông thường, lỗi tham số/chia cho 0 hay vượt giới hạn tốc độ, Server trả về phản hồi `ERR ...` và **giữ nguyên kết nối** để bạn tiếp tục nhập lệnh kế tiếp. Ngoại lệ duy nhất là dòng vượt quá 4096 ký tự: Server trả `ERR ERR_SYNTAX` và chủ động đóng phiên đó.
+
+### 6.3. Các giới hạn vận hành
+
+- **Độ dài dòng lệnh:** Tối đa **4096 ký tự** mỗi dòng (`ProtocolParser.MAX_LINE_LENGTH`). Client báo lỗi cục bộ và cho nhập lại; phía Server nếu nhận dòng vượt ngưỡng sẽ trả `ERR ERR_SYNTAX` và đóng phiên đó để bảo vệ bộ nhớ.
+- **Giới hạn tần suất (Rate Limiter):** Tối đa **30 yêu cầu / 10 giây** cho mỗi kết nối TCP (cửa sổ trượt theo từng kết nối; các yêu cầu bị từ chối không chiếm chỗ trong cửa sổ).
+- **Thời gian chờ nhàn rỗi (`setSoTimeout`):** Server tự động đóng kết nối nếu Client không gửi lệnh nào trong **60 giây** để giải phóng worker trong Thread Pool.
+- **Giới hạn kết nối đồng thời:** Bể luồng cố định **10 workers**, tối đa **20 kết nối** (10 đang chạy + 10 chờ). Kết nối thứ 21 trở đi nhận `ERR ERR_INTERNAL Máy chủ đang bận, vui lòng kết nối lại` rồi đóng.
+
+---
+
+## 7. Lưu trữ và khôi phục dữ liệu
+
+Hệ thống phân tách rõ hai loại dữ liệu:
+
+### 7.1. Thống kê toàn Server — Lưu bền vững ra CSV (F12)
+
+- **Vị trí tệp mặc định:** `data/metrics.csv` (tính từ thư mục làm việc khi khởi chạy `CommandServer`).
+- **Dữ liệu được lưu:** Tổng số kết nối (`CONNECTION,TOTAL`) và số lượt thực thi thành công của từng loại lệnh (`COMMAND,<TÊN_LỆNH>`), định dạng UTF-8:
 
 ```csv
 MetricType,Key,Value,LastUpdated
-CONNECTION,TOTAL,4,2026-11-21T10:00
-COMMAND,ECHO,2,2026-11-21T10:00
-COMMAND,TIME,1,2026-11-21T10:00
+CONNECTION,TOTAL,4,2026-12-05T20:15:00
+COMMAND,CALC,2,2026-12-05T20:15:00
+COMMAND,ECHO,5,2026-12-05T20:15:00
 ```
 
-- Khởi động lại sẽ nạp tổng kết nối và lượt gọi từng lệnh. `activeConnections` luôn bắt đầu từ 0 vì kết nối của lần chạy trước đã mất. Thời điểm snapshot lấy từ `LastUpdated` mới nhất trong tệp.
-- Tệp rỗng, sai tiêu đề, sai số cột, bộ đếm âm/tràn số, thời gian sai hoặc lệnh trùng đều gây lỗi có thông tin dòng. Server không khởi động khi nạp thất bại và không ghi đè tệp hỏng bằng dữ liệu rỗng.
-- Khi dừng, server đóng các kết nối và đợi worker kết thúc trước khi tạo snapshot. Nếu worker chưa dừng hoặc luồng dừng bị ngắt, không lưu snapshot chưa ổn định.
-- Dữ liệu được ghi vào tệp tạm cùng thư mục; đóng writer rồi mới thay thế tệp cũ, ưu tiên thao tác atomic nếu hệ thống tệp hỗ trợ. Lỗi đọc/ghi được báo kèm nguyên nhân gốc.
-- F12 hiện lưu khi dừng bình thường, gồm shutdown hook. Tắt cưỡng bức không chạy hook có thể mất số liệu của phiên hiện tại; chưa có lưu định kỳ. Tệp thống kê và tệp tạm mặc định không đưa vào Git.
-- Kiểm thử nằm ở `test/luutru/MetricsRepositoryTest.java` và `test/mang/MetricsPersistenceTest.java`, gồm khôi phục qua các lần chạy và main/shutdown hook thật trong JVM riêng.
+- **Thời điểm ghi dữ liệu:** `CommandServer` đăng ký JVM Shutdown Hook gọi `CommandServer.stop()`. Khi bạn dừng server bình thường bằng **`Ctrl + C`** (`SIGINT`/`SIGTERM`), server sẽ:
+  1. Đóng `ServerSocket` và các socket client đang mở/chờ.
+  2. Gọi `threadPool.shutdown()` và đợi tối đa 3 giây (`awaitTermination`); nếu worker chưa dừng hết, gọi `shutdownNow()` và đợi thêm 3 giây.
+  3. Chỉ khi mọi worker đã kết thúc và dữ liệu ban đầu đã được nạp thành công, server mới chụp `MetricsSnapshot`, ghi ra tệp tạm cùng thư mục rồi thay thế nguyên tử (`ATOMIC_MOVE`, fallback `REPLACE_EXISTING`) vào `data/metrics.csv`. Nếu worker không dừng kịp, server không lưu để tránh ghi số liệu chưa ổn định.
+- **Khi khởi động lại Server:** Tự động nạp lại `totalConnections` và `commandCounts`; riêng `activeConnections` luôn đặt về **`0`** vì các socket phiên cũ không còn tồn tại.
+- **Xử lý trường hợp biên:**
+  - *Lần chạy đầu (chưa có tệp):* Server khởi động với bộ đếm bằng `0`, tự tạo thư mục `data/` và `data/metrics.csv` khi dừng bình thường.
+  - *Tệp bị hỏng / sai định dạng / không đọc được:* Server báo lỗi chi tiết kèm số dòng và **từ chối khởi động** để không ghi đè tệp hỏng bằng dữ liệu rỗng.
+  - *Tắt cưỡng bức (`kill -9`):* JVM không chạy shutdown hook nên số liệu của phiên chưa dừng bình thường sẽ không kịp lưu.
 
-### 4.8. Lịch sử lệnh F14
+### 7.2. Lịch sử lệnh từng phiên (`HISTORY` — F14)
 
-Gõ `HISTORY` trong `ConsoleClient` để xem tối đa 20 lệnh chạy thành công gần nhất của kết nối hiện tại. Kết nối mới trả `OK []`. Lịch sử chỉ tồn tại trong bộ nhớ của phiên.
+- Chỉ lưu **trong bộ nhớ RAM** gắn riêng với từng kết nối `ClientHandler` (tối đa **20 lệnh thành công gần nhất**).
+- **Không lưu ra tệp CSV** và tự động được giải phóng khi kết nối đóng để tránh rò rỉ bộ nhớ.
 
-Mỗi mục gồm thời điểm máy chủ nhận lệnh, tên lệnh và tham số. Các mục xếp từ cũ đến mới. Ký tự `\n` phân cách các mục trên cùng một dòng phản hồi.
+---
+
+## 8. Chạy kiểm thử tự động
+
+Dự án sử dụng **JUnit 5** qua file `lib/junit-platform-console-standalone-1.14.4.jar`.
+
+### Bước 1: Biên dịch toàn bộ `src/` và `test/`
+
+- **Bash (hoặc Fish ≥ 3.4):**
+
+```bash
+mkdir -p bin
+javac -cp "lib/junit-platform-console-standalone-1.14.4.jar:bin" -d bin $(find src test -name "*.java")
+```
+
+- **Fish shell (mọi phiên bản):**
+
+```fish
+mkdir -p bin
+javac -cp "lib/junit-platform-console-standalone-1.14.4.jar:bin" -d bin (find src test -name "*.java")
+```
+
+### Bước 2: Chạy toàn bộ test suite
+
+```bash
+java -jar lib/junit-platform-console-standalone-1.14.4.jar execute --class-path bin --scan-class-path
+```
+
+- **Lệnh 1** biên dịch mã nguồn chính cùng toàn bộ unit test và integration test vào `bin/`.
+- **Lệnh 2** tự động quét và thực thi toàn bộ test suite bằng JUnit Platform Console.
+- **Cách đọc kết quả:** Kiểm tra bảng tổng kết ở cuối output:
+  - **PASS toàn bộ:** Khi số `tests successful` bằng `tests started`, đồng thời `0 tests failed` và `0 tests aborted` (từng test được đánh dấu `✔`).
+  - **FAIL:** JUnit đánh dấu `✘` ở các test thất bại và in chi tiết nguyên nhân + stack trace tại mục `Failures`.
+
+---
+
+## 9. Cấu trúc dự án
 
 ```text
-> ECHO Xin chào
-OK Xin chào
-> HISTORY
-OK [2026-12-02 10:30:00 ECHO Xin chào]
+Project-may-chu-dich-vu-dong-lenh/
+├── src/                               # Toàn bộ mã nguồn Java 21
+│   ├── giaothuc/                      # Tầng Phân tích & Giao thức (F01, F02, F03, F10)
+│   │   ├── CommandException.java      # Custom unchecked exception mang ErrorCode
+│   │   ├── ErrorCode.java             # Enum danh mục 5 mã lỗi chuẩn
+│   │   ├── ProtocolParser.java        # Phân tích cú pháp dòng lệnh thành Request
+│   │   ├── Request.java               # Record bất biến biểu diễn yêu cầu
+│   │   ├── Response.java              # Record bản tin phản hồi TCP 1 dòng (OK/ERR)
+│   │   └── StatusCode.java            # Enum mã trạng thái (OK, ERR)
+│   ├── nghiepvu/                      # Tầng Nghiệp vụ & Điều phối (độc lập Socket & I/O)
+│   │   ├── KetQua.java                # Sealed interface kết quả nội bộ (ThanhCong, ThatBai)
+│   │   ├── CommandRegistry.java       # Đăng ký & tra cứu Map<String, Function<String, String>>
+│   │   ├── CommandDispatcher.java     # Điều phối lệnh, ghi nhận thống kê & bắt ngoại lệ
+│   │   ├── MetricsCollector.java      # Bộ đếm thống kê in-memory an toàn luồng (F08)
+│   │   ├── MetricsSnapshot.java       # Record bản sao chụp bất biến số liệu thống kê
+│   │   ├── TimeHandler.java           # Xử lý lệnh TIME và DATE (F06)
+│   │   ├── EchoHandler.java           # Xử lý lệnh ECHO (F07)
+│   │   ├── UpperHandler.java          # Xử lý lệnh UPPER (F07)
+│   │   ├── StatsHandler.java          # Xử lý lệnh STATS bằng Streams API (F09)
+│   │   ├── CalcHandler.java           # Đánh giá biểu thức CALC (F13)
+│   │   ├── SessionHistoryManager.java # Lưu lịch sử phiên HISTORY (F14)
+│   │   ├── RateLimiter.java           # Giới hạn tốc độ cửa sổ trượt (F15)
+│   │   └── HelpHandler.java           # Trợ giúp lệnh HELP động (F16)
+│   ├── luutru/                        # Tầng Dữ liệu & Lưu trữ (F12)
+│   │   └── MetricsRepository.java     # Đọc/ghi data/metrics.csv qua MetricsSnapshot
+│   └── mang/                          # Tầng Mạng & Giao tiếp (F05, F11, F16)
+│       ├── CommandServer.java         # Máy chủ ServerSocket + ExecutorService + Shutdown Hook
+│       ├── ClientHandler.java         # Worker xử lý phiên, RateLimiter, QUIT/EXIT, KetQua -> Response
+│       └── ConsoleClient.java         # Ứng dụng máy khách dòng lệnh tương tác
+├── test/                              # Kiểm thử đơn vị & tích hợp JUnit 5 (theo từng package)
+├── docs/                              # Đặc tả chức năng (F01–F16) và sơ đồ thiết kế Draw.io
+├── lib/                               # JUnit 5 standalone console JAR
+├── data/                              # Thư mục lưu trữ tệp thống kê bền vững (metrics.csv)
+├── bin/                               # Thư mục chứa bytecode .class sau khi biên dịch
+├── GEMINI.md                          # Quy ước làm việc và tiêu chuẩn kỹ thuật của dự án
+└── README.md                          # Tài liệu giới thiệu và hướng dẫn sử dụng
 ```
 
-`HISTORY` không nhận tham số. Lượt xem thành công được đếm trong `STATS`. Danh sách lịch sử bỏ qua `HISTORY` và các lệnh lỗi.
+### Các quyết định kiến trúc cốt lõi
 
-### 4.9. Giới hạn tần suất F15
+1. **`CommandException extends RuntimeException`:** Mang theo `ErrorCode` và thông điệp lỗi, tương thích 100% với `Function<String, String>` khi viết Lambda/Method Reference mà không vi phạm kiểm tra checked exception.
+2. **Tách biệt `KetQua` và `Response`:** `CommandDispatcher` trả `sealed interface KetQua` (`ThanhCong` / `ThatBai`) nội bộ cho tầng `nghiepvu`; `ClientHandler` tại tầng `mang` chuyển đổi `KetQua` sang `record Response` trước khi gửi qua Socket.
+3. **Tách biệt `MetricsCollector` và `MetricsRepository`:** `MetricsCollector` (`nghiepvu`) quản lý bộ đếm RAM an toàn luồng và tạo `MetricsSnapshot`; `MetricsRepository` (`luutru`) chỉ đọc/ghi CSV qua `MetricsSnapshot`.
+4. **`ExecutorService` + `setSoTimeout`:** Dùng Fixed Thread Pool cố định kết hợp timeout đọc 60 giây để tránh cạn kiệt luồng và tránh treo kết nối nhàn rỗi.
 
-Mỗi kết nối TCP được nhận tối đa 30 yêu cầu trong bất kỳ khoảng 10 giây nào. Server kiểm tra từng dòng trước khi phân tích cú pháp. Mỗi lượt được cho qua hết hạn sau 10 giây kể từ lúc server nhận lượt đó.
+---
 
-Khi hết lượt, server trả `ERR ERR_RATE_LIMIT_EXCEEDED Vượt quá giới hạn tần suất yêu cầu` và giữ kết nối để client thử lại. Chỉ những lượt được cho qua mới chiếm chỗ trong cửa sổ. Từng kết nối có cửa sổ riêng và dữ liệu được dọn khi phiên kết thúc.
+## 10. Thành viên thực hiện
+
+Phân công triển khai 16 chức năng theo [docs/danh-sach-chuc-nang.md](docs/danh-sach-chuc-nang.md):
+
+| Thành viên | Chức năng phụ trách |
+|---|---|
+| **Trần Hoàng Giáo** | F01, F04, F06, F07, F08, F09, F10, F13, F16 |
+| **Nguyễn Duy Hải** | F02, F03, F05, F11, F12, F14, F15 |
+
+---
+
+## 11. Thông tin học phần
+
+- **Môn học:** Lập trình Java nâng cao (`AJP201`)
+- **Đề tài:** Đề tài 31 — Máy chủ dịch vụ dòng lệnh (Command-Line Service Server)
+- **Repository:** https://github.com/Narturn/Project-may-chu-dich-vu-dong-lenh
+- **Tài liệu thiết kế chi tiết:** Xem thêm trong thư mục [docs/danh-sach-chuc-nang.md](docs/danh-sach-chuc-nang.md) và `docs/so-do/`.
